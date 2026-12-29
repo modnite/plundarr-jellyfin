@@ -58,6 +58,7 @@ namespace Emby.Server.Implementations.Library
         private readonly IDirectoryService _directoryService;
         private readonly IMediaStreamRepository _mediaStreamRepository;
         private readonly IMediaAttachmentRepository _mediaAttachmentRepository;
+        private readonly ConcurrentDictionary<Guid, string> _probedStrm = new();
         private readonly ConcurrentDictionary<string, ILiveStream> _openStreams = new ConcurrentDictionary<string, ILiveStream>(StringComparer.OrdinalIgnoreCase);
         private readonly AsyncNonKeyedLocker _liveStreamLocker = new(1);
         private readonly JsonSerializerOptions _jsonOptions = JsonDefaults.Options;
@@ -179,9 +180,16 @@ namespace Emby.Server.Implementations.Library
             var mediaSources = GetStaticMediaSources(item, enablePathSubstitution, user);
             ResolveSymlinkPaths(mediaSources, enablePathSubstitution);
 
-            // If file is strm or main media stream is missing, force a metadata refresh with remote probing
+            // If file is strm or main media stream is missing, force a metadata refresh with remote probing.
+            // A strm file that still points at what was probed before isn't probed again: with many subtitles
+            // that reads up to 200 seconds of film before every play.
+            var isStrm = item.Path.EndsWith(".strm", StringComparison.OrdinalIgnoreCase);
+            var target = mediaSources[0].Path ?? string.Empty;
+            var isKnown = _probedStrm.TryGetValue(item.Id, out var probed)
+                && string.Equals(probed, target, StringComparison.Ordinal)
+                && mediaSources[0].MediaStreams.Any(i => i.Type == MediaStreamType.Video || i.Type == MediaStreamType.Audio);
             if (allowMediaProbe && mediaSources[0].Type != MediaSourceType.Placeholder
-                && (item.Path.EndsWith(".strm", StringComparison.OrdinalIgnoreCase)
+                && ((isStrm && !isKnown)
                     || (item.MediaType == MediaType.Video && mediaSources[0].MediaStreams.All(i => i.Type != MediaStreamType.Video))
                     || (item.MediaType == MediaType.Audio && mediaSources[0].MediaStreams.All(i => i.Type != MediaStreamType.Audio))))
             {
@@ -195,6 +203,11 @@ namespace Emby.Server.Implementations.Library
 
                 mediaSources = GetStaticMediaSources(item, enablePathSubstitution, user);
                 ResolveSymlinkPaths(mediaSources, enablePathSubstitution);
+
+                if (isStrm)
+                {
+                    _probedStrm[item.Id] = mediaSources[0].Path ?? string.Empty;
+                }
             }
 
             var dynamicMediaSources = await GetDynamicMediaSources(item, cancellationToken).ConfigureAwait(false);

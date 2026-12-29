@@ -6,6 +6,7 @@
 > - Security: SVG pictures are checked properly before they are accepted ([#18570](https://github.com/jellyfin/jellyfin/pull/18570), Cody Robibero)
 > - Security: suggestions only show what the person asking may see ([#18568](https://github.com/jellyfin/jellyfin/pull/18568), Cody Robibero)
 > - A change to one film no longer starts a scan of the whole library ([#16228](https://github.com/jellyfin/jellyfin/pull/16228), David Federman)
+> - A `.strm` file that was looked through once is not looked through again at every play, which could read 200 seconds of film each time
 >
 > All credit for Jellyfin goes to its contributors. The licence is unchanged: GNU GPL version 2, see [LICENSE](LICENSE). Jellyfin's own README follows.
 

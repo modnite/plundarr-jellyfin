@@ -5,6 +5,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -43,6 +44,11 @@ public class DynamicHlsController : BaseJellyfinApiController
     private const EncoderPreset DefaultVodEncoderPreset = EncoderPreset.veryfast;
     private const EncoderPreset DefaultEventEncoderPreset = EncoderPreset.superfast;
     private const TranscodingJobType TranscodingJobType = MediaBrowser.Controller.MediaEncoding.TranscodingJobType.Hls;
+
+    /// <summary>
+    /// Where and when each running ffmpeg began. A seek starts a new one in the same folder, next to segments of the earlier ones.
+    /// </summary>
+    private static readonly ConditionalWeakTable<TranscodingJob, SegmentRun> _segmentRuns = new();
 
     private readonly Version _minFFmpegFlacInMp4 = new Version(6, 0);
     private readonly Version _minFFmpegX265BframeInFmp4 = new Version(7, 0, 1);
@@ -1455,17 +1461,20 @@ public class DynamicHlsController : BaseJellyfinApiController
 
         var segmentExtension = EncodingHelper.GetSegmentFileExtension(state.Request.SegmentContainer);
 
+        // A client that has moved on no longer waits. Otherwise its request keeps the lock below, and every seek after it stands still.
+        using var waiting = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, HttpContext.RequestAborted);
+
         // Keep segment selection and transcoding replacement under the same playlist lock.
         // An out-of-order request must not replace a job while another request is using its output.
-        using (await _transcodeManager.LockAsync(playlistPath, cancellationToken).ConfigureAwait(false))
+        using (await _transcodeManager.LockAsync(playlistPath, waiting.Token).ConfigureAwait(false))
         {
-            TranscodingJob? job;
+            TranscodingJob? job = null;
             var startTranscoding = false;
             if (System.IO.File.Exists(segmentPath))
             {
                 job = _transcodeManager.OnTranscodeBeginRequest(playlistPath, TranscodingJobType);
                 _logger.LogDebug("returning {0} [it exists]", segmentPath);
-                return await GetSegmentResult(state, playlistPath, segmentPath, segmentExtension, segmentId, job, cancellationToken).ConfigureAwait(false);
+                return await GetSegmentResultOrLeave(state, playlistPath, segmentPath, segmentExtension, segmentId, job, waiting.Token).ConfigureAwait(false);
             }
 
             var currentTranscodingIndex = GetCurrentTranscodingIndex(playlistPath, segmentExtension);
@@ -1499,7 +1508,7 @@ public class DynamicHlsController : BaseJellyfinApiController
                 try
                 {
                     var currentJob = _transcodeManager.GetTranscodingJob(playlistPath, TranscodingJobType);
-                    await WaitForActiveTranscodingRequests(currentJob, cancellationToken).ConfigureAwait(false);
+                    await WaitForActiveTranscodingRequests(currentJob, waiting.Token).ConfigureAwait(false);
 
                     await _transcodeManager.KillTranscodingJobs(streamingRequest.DeviceId, streamingRequest.PlaySessionId, p => false)
                         .ConfigureAwait(false);
@@ -1512,6 +1521,7 @@ public class DynamicHlsController : BaseJellyfinApiController
                     streamingRequest.StartTimeTicks = streamingRequest.CurrentRuntimeTicks;
 
                     state.WaitForPath = segmentPath;
+                    var run = new SegmentRun(segmentId, DateTime.UtcNow);
                     job = await _transcodeManager.StartFfMpeg(
                         state,
                         playlistPath,
@@ -1519,6 +1529,7 @@ public class DynamicHlsController : BaseJellyfinApiController
                         Request.HttpContext.User.GetUserId(),
                         TranscodingJobType,
                         cancellationTokenSource).ConfigureAwait(false);
+                    _segmentRuns.AddOrUpdate(job, run);
                 }
                 catch
                 {
@@ -1539,7 +1550,7 @@ public class DynamicHlsController : BaseJellyfinApiController
 
             _logger.LogDebug("returning {0} [general case]", segmentPath);
             job ??= _transcodeManager.OnTranscodeBeginRequest(playlistPath, TranscodingJobType);
-            return await GetSegmentResult(state, playlistPath, segmentPath, segmentExtension, segmentId, job, cancellationToken).ConfigureAwait(false);
+            return await GetSegmentResultOrLeave(state, playlistPath, segmentPath, segmentExtension, segmentId, job, waiting.Token).ConfigureAwait(false);
         }
     }
 
@@ -1921,6 +1932,30 @@ public class DynamicHlsController : BaseJellyfinApiController
         return Path.Combine(folder, filename + index.ToString(CultureInfo.InvariantCulture) + EncodingHelper.GetSegmentFileExtension(state.Request.SegmentContainer));
     }
 
+    private async Task<ActionResult> GetSegmentResultOrLeave(
+        StreamState state,
+        string playlistPath,
+        string segmentPath,
+        string segmentExtension,
+        int segmentIndex,
+        TranscodingJob? transcodingJob,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await GetSegmentResult(state, playlistPath, segmentPath, segmentExtension, segmentIndex, transcodingJob, cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (HttpContext.RequestAborted.IsCancellationRequested)
+        {
+            if (transcodingJob is not null)
+            {
+                _transcodeManager.OnTranscodeEndRequest(transcodingJob);
+            }
+
+            throw;
+        }
+    }
+
     private async Task<ActionResult> GetSegmentResult(
         StreamState state,
         string playlistPath,
@@ -1937,6 +1972,13 @@ public class DynamicHlsController : BaseJellyfinApiController
             {
                 // Transcoding job is over, so assume all existing files are ready
                 _logger.LogDebug("serving up {0} as transcode is over", segmentPath);
+                return GetSegmentResult(state, segmentPath, segmentIndex, transcodingJob);
+            }
+
+            // An earlier ffmpeg finished this one, so there is nothing to wait for
+            if (!IsFromThisRun(transcodingJob, segmentPath))
+            {
+                _logger.LogDebug("serving up {0} as an earlier transcode finished it", segmentPath);
                 return GetSegmentResult(state, segmentPath, segmentIndex, transcodingJob);
             }
 
@@ -1959,7 +2001,7 @@ public class DynamicHlsController : BaseJellyfinApiController
                 // either the transcoding job should be done or next segment should also exist
                 if (segmentExists)
                 {
-                    if (transcodingJob.HasExited || System.IO.File.Exists(nextSegmentPath))
+                    if (transcodingJob.HasExited || (System.IO.File.Exists(nextSegmentPath) && IsFromThisRun(transcodingJob, nextSegmentPath)))
                     {
                         _logger.LogDebug("Serving up {SegmentPath} as it deemed ready", segmentPath);
                         return GetSegmentResult(state, segmentPath, segmentIndex, transcodingJob);
@@ -2025,6 +2067,11 @@ public class DynamicHlsController : BaseJellyfinApiController
             return null;
         }
 
+        if (_segmentRuns.TryGetValue(job, out var run))
+        {
+            return GetRunIndex(GetTranscodingFiles(playlist, segmentExtension, _fileSystem), Path.GetFileNameWithoutExtension(playlist), run.FirstSegment, run.StartedUtc);
+        }
+
         var file = GetLastTranscodingFile(playlist, segmentExtension, _fileSystem);
 
         if (file is null)
@@ -2037,6 +2084,51 @@ public class DynamicHlsController : BaseJellyfinApiController
         var indexString = Path.GetFileNameWithoutExtension(file.Name.AsSpan()).Slice(playlistFilename.Length);
 
         return int.Parse(indexString, NumberStyles.Integer, CultureInfo.InvariantCulture);
+    }
+
+    private static bool IsFromThisRun(TranscodingJob? job, string path)
+        => job is null || !_segmentRuns.TryGetValue(job, out var run) || System.IO.File.GetLastWriteTimeUtc(path) >= run.StartedUtc;
+
+    /// <summary>
+    /// Gets the segment the running ffmpeg has come to. Segments that earlier ones left behind say nothing about that.
+    /// </summary>
+    /// <param name="files">The segments in the folder.</param>
+    /// <param name="prefix">What their names start with.</param>
+    /// <param name="firstSegment">The segment this ffmpeg began with.</param>
+    /// <param name="startedUtc">When it began.</param>
+    /// <returns>The index of the segment.</returns>
+    internal static int GetRunIndex(IEnumerable<FileSystemMetadata> files, string prefix, int firstSegment, DateTime startedUtc)
+    {
+        var index = firstSegment;
+        foreach (var file in files)
+        {
+            if (file.LastWriteTimeUtc >= startedUtc
+                && int.TryParse(Path.GetFileNameWithoutExtension(file.Name.AsSpan())[prefix.Length..], NumberStyles.Integer, CultureInfo.InvariantCulture, out var found)
+                && found > index)
+            {
+                index = found;
+            }
+        }
+
+        return index;
+    }
+
+    private static IEnumerable<FileSystemMetadata> GetTranscodingFiles(string playlist, string segmentExtension, IFileSystem fileSystem)
+    {
+        var folder = Path.GetDirectoryName(playlist) ?? throw new ArgumentException("Path can't be a root directory.", nameof(playlist));
+
+        var filePrefix = Path.GetFileNameWithoutExtension(playlist);
+
+        try
+        {
+            return fileSystem.GetFiles(folder, new[] { segmentExtension }, true, false)
+                .Where(i => Path.GetFileNameWithoutExtension(i.Name).StartsWith(filePrefix, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+        }
+        catch (IOException)
+        {
+            return [];
+        }
     }
 
     private static FileSystemMetadata? GetLastTranscodingFile(string playlist, string segmentExtension, IFileSystem fileSystem)
@@ -2094,4 +2186,11 @@ public class DynamicHlsController : BaseJellyfinApiController
             _logger.LogError(ex, "Error deleting partial stream file(s) {Path}", path);
         }
     }
+
+    /// <summary>
+    /// What one ffmpeg was started for.
+    /// </summary>
+    /// <param name="FirstSegment">The segment it began with.</param>
+    /// <param name="StartedUtc">When it began.</param>
+    private sealed record SegmentRun(int FirstSegment, DateTime StartedUtc);
 }

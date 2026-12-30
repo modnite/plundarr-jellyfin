@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 using Jellyfin.Api.Controllers;
 using MediaBrowser.Controller.MediaEncoding;
 using MediaBrowser.Model.Entities;
+using MediaBrowser.Model.IO;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
@@ -132,6 +133,18 @@ namespace Jellyfin.Api.Tests.Controllers
             await cancellationTokenSource.CancelAsync();
 
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => waitTask);
+        }
+
+        [Fact]
+        public void GetRunIndex_LeavesOutWhatEarlierSeeksLeftBehind()
+        {
+            var started = new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc);
+            FileSystemMetadata Segment(string name, int seconds) => new() { Name = name, LastWriteTimeUtc = started.AddSeconds(seconds) };
+            var files = new[] { Segment("film-1.mp4", 1), Segment("film40.mp4", 1), Segment("film41.mp4", 2), Segment("film300.mp4", -1), Segment("film301.mp4", -5) };
+
+            Assert.Equal(41, DynamicHlsController.GetRunIndex(files, "film", 40, started));
+            Assert.Equal(90, DynamicHlsController.GetRunIndex(files[3..], "film", 90, started));
+            Assert.Equal(7, DynamicHlsController.GetRunIndex([], "film", 7, started));
         }
 
         [Fact]

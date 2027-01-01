@@ -1,4 +1,6 @@
+using System;
 using System.Globalization;
+using System.Net.Mime;
 using System.Security.Claims;
 using System.Text.Encodings.Web;
 using System.Threading.Tasks;
@@ -8,6 +10,7 @@ using Jellyfin.Database.Implementations.Enums;
 using MediaBrowser.Controller.Authentication;
 using MediaBrowser.Controller.Net;
 using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -85,6 +88,24 @@ namespace Jellyfin.Api.Auth
             {
                 return AuthenticateResult.Fail(ex);
             }
+        }
+
+        /// <inheritdoc />
+        protected override async Task HandleChallengeAsync(AuthenticationProperties properties)
+        {
+            var result = await HandleAuthenticateOnceSafeAsync().ConfigureAwait(false);
+            if (result.Failure is not OnlineLimitException full)
+            {
+                await base.HandleChallengeAsync(properties).ConfigureAwait(false);
+                return;
+            }
+
+            // Plundarr shows the message and keeps the sign-in. Other apps only go back to their sign-in page after a 401.
+            var ours = Request.Headers.Authorization.ToString().Contains("Client=\"Plundarr\"", StringComparison.OrdinalIgnoreCase);
+            Response.StatusCode = ours ? StatusCodes.Status403Forbidden : StatusCodes.Status401Unauthorized;
+            Response.ContentType = MediaTypeNames.Text.Plain;
+            Response.Headers[OnlineLimitException.Header] = "1";
+            await Response.WriteAsync(full.Message).ConfigureAwait(false);
         }
     }
 }

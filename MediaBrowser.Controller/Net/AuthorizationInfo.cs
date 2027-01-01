@@ -22,6 +22,11 @@ namespace MediaBrowser.Controller.Net
         public string? DeviceId { get; set; }
 
         /// <summary>
+        /// Gets or sets the identifier of the device the token was given to, whatever the request calls itself.
+        /// </summary>
+        public string? SignedInDeviceId { get; set; }
+
+        /// <summary>
         /// Gets or sets the device.
         /// </summary>
         /// <value>The device.</value>

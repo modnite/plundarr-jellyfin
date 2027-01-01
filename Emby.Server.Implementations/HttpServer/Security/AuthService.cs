@@ -1,5 +1,6 @@
 #pragma warning disable CS1591
 
+using System;
 using System.Threading.Tasks;
 using Jellyfin.Data;
 using Jellyfin.Database.Implementations.Enums;
@@ -35,6 +36,11 @@ namespace Emby.Server.Implementations.HttpServer.Security
             if (auth.User?.HasPermission(PermissionKind.IsDisabled) ?? false)
             {
                 throw new SecurityException("User account has been disabled.");
+            }
+
+            if (auth.User is not null && auth.SignedInDeviceId is not null)
+            {
+                OnlineLimit.Enter(auth.User.Id, auth.User.Username, auth.SignedInDeviceId, auth.User.MaxActiveSessions, DateTime.UtcNow);
             }
 
             return auth;

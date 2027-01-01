@@ -184,6 +184,7 @@ namespace Jellyfin.Server.Implementations.Security
                     }
 
                     authInfo.User = _userManager.GetUserById(device.UserId);
+                    authInfo.SignedInDeviceId = device.DeviceId;
 
                     if (updateToken)
                     {

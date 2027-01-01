@@ -1751,15 +1751,10 @@ namespace Emby.Server.Implementations.Session
                 throw new SecurityException("User is not allowed access from this device.");
             }
 
-            int sessionsCount = Sessions.Count(i => i.UserId.Equals(user.Id));
-            int maxActiveSessions = user.MaxActiveSessions;
-            _logger.LogInformation("Current/Max sessions for user {User}: {Sessions}/{Max}", user.Username, sessionsCount, maxActiveSessions);
-            if (maxActiveSessions >= 1 && sessionsCount >= maxActiveSessions)
-            {
-                throw new SecurityException("User is at their maximum number of sessions.");
-            }
+            OnlineLimit.Enter(user.Id, user.Username, request.DeviceId, user.MaxActiveSessions, DateTime.UtcNow);
 
             var token = await GetAuthorizationToken(user, request.DeviceId, request.App, request.AppVersion, request.DeviceName).ConfigureAwait(false);
+            OnlineLimit.Enter(user.Id, user.Username, request.DeviceId, user.MaxActiveSessions, DateTime.UtcNow); // an older sign-in on this device gave the place free
 
             var session = await LogSessionActivity(
                 request.App,
@@ -1840,6 +1835,7 @@ namespace Emby.Server.Implementations.Session
             _logger.LogInformation("Logging out access token {0}", device.AccessToken);
 
             await _deviceManager.DeleteDevice(device).ConfigureAwait(false);
+            OnlineLimit.Leave(device.UserId, device.DeviceId);
 
             var sessions = Sessions
                 .Where(i => string.Equals(i.DeviceId, device.DeviceId, StringComparison.OrdinalIgnoreCase))

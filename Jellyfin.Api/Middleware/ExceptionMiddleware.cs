@@ -91,9 +91,15 @@ public class ExceptionMiddleware
 
             context.Response.StatusCode = GetStatusCode(ex);
             context.Response.ContentType = MediaTypeNames.Text.Plain;
+            if (ex is OnlineLimitException)
+            {
+                context.Response.Headers[OnlineLimitException.Header] = "1";
+            }
 
             // Don't send exception unless the server is in a Development environment
-            var errorContent = _hostEnvironment.IsDevelopment()
+            var errorContent = ex is OnlineLimitException
+                ? ex.Message
+                : _hostEnvironment.IsDevelopment()
                     ? NormalizeExceptionMessage(ex.Message)
                     : "Error processing request.";
             await context.Response.WriteAsync(errorContent).ConfigureAwait(false);

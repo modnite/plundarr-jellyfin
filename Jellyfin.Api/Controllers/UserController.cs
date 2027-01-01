@@ -228,7 +228,7 @@ public class UserController : BaseJellyfinApiController
 
             return result;
         }
-        catch (SecurityException e) when (e is not OnlineLimitException)
+        catch (SecurityException e)
         {
             // rethrow adding IP address to message
             throw new SecurityException($"[{HttpContext.GetNormalizedRemoteIP()}] {e.Message}", e);
@@ -251,7 +251,7 @@ public class UserController : BaseJellyfinApiController
         {
             return _quickConnectManager.GetAuthorizedRequest(request.Secret);
         }
-        catch (SecurityException e) when (e is not OnlineLimitException)
+        catch (SecurityException e)
         {
             // rethrow adding IP address to message
             throw new SecurityException($"[{HttpContext.GetNormalizedRemoteIP()}] {e.Message}", e);

@@ -4,6 +4,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -119,6 +120,7 @@ namespace Emby.Server.Implementations.Session
             _shutdownCallback = hostApplicationLifetime.ApplicationStopping.Register(OnApplicationStopping);
 
             _deviceManager.DeviceOptionsUpdated += OnDeviceManagerDeviceOptionsUpdated;
+            WatchLimit.Keep(Path.Combine(_config.ApplicationPaths.DataPath, "watching.json"), DateTime.UtcNow);
         }
 
         /// <summary>
@@ -1751,10 +1753,8 @@ namespace Emby.Server.Implementations.Session
                 throw new SecurityException("User is not allowed access from this device.");
             }
 
-            OnlineLimit.Enter(user.Id, user.Username, request.DeviceId, user.MaxActiveSessions, DateTime.UtcNow);
-
+            // MaxActiveSessions limits who watches at once, see WatchLimit. Anyone may sign in.
             var token = await GetAuthorizationToken(user, request.DeviceId, request.App, request.AppVersion, request.DeviceName).ConfigureAwait(false);
-            OnlineLimit.Enter(user.Id, user.Username, request.DeviceId, user.MaxActiveSessions, DateTime.UtcNow); // an older sign-in on this device gave the place free
 
             var session = await LogSessionActivity(
                 request.App,
@@ -1835,7 +1835,7 @@ namespace Emby.Server.Implementations.Session
             _logger.LogInformation("Logging out access token {0}", device.AccessToken);
 
             await _deviceManager.DeleteDevice(device).ConfigureAwait(false);
-            OnlineLimit.Leave(device.UserId, device.DeviceId);
+            WatchLimit.Leave(device.UserId, device.DeviceId);
 
             var sessions = Sessions
                 .Where(i => string.Equals(i.DeviceId, device.DeviceId, StringComparison.OrdinalIgnoreCase))

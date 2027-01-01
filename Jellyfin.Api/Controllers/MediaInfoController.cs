@@ -69,6 +69,7 @@ public class MediaInfoController : BaseJellyfinApiController
     /// <response code="200">Playback info returned.</response>
     /// <response code="404">Item not found.</response>
     /// <returns>A <see cref="Task"/> containing a <see cref="PlaybackInfoResponse"/> with the playback information.</returns>
+    [WatchPlace(WatchStep.Ask)]
     [HttpGet("Items/{itemId}/PlaybackInfo")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -113,6 +114,7 @@ public class MediaInfoController : BaseJellyfinApiController
     /// <response code="200">Playback info returned.</response>
     /// <response code="404">Item not found.</response>
     /// <returns>A <see cref="Task"/> containing a <see cref="PlaybackInfoResponse"/> with the playback info.</returns>
+    [WatchPlace(WatchStep.Ask)]
     [HttpPost("Items/{itemId}/PlaybackInfo")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]

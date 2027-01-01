@@ -39,6 +39,7 @@ namespace Jellyfin.Api.Controllers;
 [Route("")]
 [Authorize]
 [ApiExplorerSettings(IgnoreApi = true)]
+[WatchPlace(WatchStep.Fetch)]
 public class DynamicHlsController : BaseJellyfinApiController
 {
     private const EncoderPreset DefaultVodEncoderPreset = EncoderPreset.veryfast;

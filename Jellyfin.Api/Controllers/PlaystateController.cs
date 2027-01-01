@@ -2,6 +2,7 @@ using System;
 using System.ComponentModel.DataAnnotations;
 using System.Diagnostics.CodeAnalysis;
 using System.Threading.Tasks;
+using Jellyfin.Api.Attributes;
 using Jellyfin.Api.Extensions;
 using Jellyfin.Api.Helpers;
 using Jellyfin.Api.ModelBinders;
@@ -198,6 +199,7 @@ public class PlaystateController : BaseJellyfinApiController
     /// <param name="playbackStartInfo">The playback start info.</param>
     /// <response code="204">Playback start recorded.</response>
     /// <returns>A <see cref="NoContentResult"/>.</returns>
+    [WatchPlace(WatchStep.Start)]
     [HttpPost("Sessions/Playing")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<ActionResult> ReportPlaybackStart([FromBody] PlaybackStartInfo playbackStartInfo)
@@ -214,6 +216,7 @@ public class PlaystateController : BaseJellyfinApiController
     /// <param name="playbackProgressInfo">The playback progress info.</param>
     /// <response code="204">Playback progress recorded.</response>
     /// <returns>A <see cref="NoContentResult"/>.</returns>
+    [WatchPlace(WatchStep.Progress)]
     [HttpPost("Sessions/Playing/Progress")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<ActionResult> ReportPlaybackProgress([FromBody] PlaybackProgressInfo playbackProgressInfo)
@@ -230,6 +233,7 @@ public class PlaystateController : BaseJellyfinApiController
     /// <param name="playSessionId">Playback session id.</param>
     /// <response code="204">Playback session pinged.</response>
     /// <returns>A <see cref="NoContentResult"/>.</returns>
+    [WatchPlace(WatchStep.Progress)]
     [HttpPost("Sessions/Playing/Ping")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     public ActionResult PingPlaybackSession([FromQuery, Required] string playSessionId)
@@ -244,6 +248,7 @@ public class PlaystateController : BaseJellyfinApiController
     /// <param name="playbackStopInfo">The playback stop info.</param>
     /// <response code="204">Playback stop recorded.</response>
     /// <returns>A <see cref="NoContentResult"/>.</returns>
+    [WatchPlace(WatchStep.Stop)]
     [HttpPost("Sessions/Playing/Stopped")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<ActionResult> ReportPlaybackStopped([FromBody] PlaybackStopInfo playbackStopInfo)
@@ -272,6 +277,7 @@ public class PlaystateController : BaseJellyfinApiController
     /// <param name="canSeek">Indicates if the client can seek.</param>
     /// <response code="204">Play start recorded.</response>
     /// <returns>A <see cref="NoContentResult"/>.</returns>
+    [WatchPlace(WatchStep.Start)]
     [HttpPost("PlayingItems/{itemId}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [Obsolete("This endpoint is obsolete. Use ReportPlaybackStart instead")]
@@ -318,6 +324,7 @@ public class PlaystateController : BaseJellyfinApiController
     /// <param name="canSeek">Indicates if the client can seek.</param>
     /// <response code="204">Play start recorded.</response>
     /// <returns>A <see cref="NoContentResult"/>.</returns>
+    [WatchPlace(WatchStep.Start)]
     [HttpPost("Users/{userId}/PlayingItems/{itemId}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [Obsolete("Kept for backwards compatibility")]
@@ -352,6 +359,7 @@ public class PlaystateController : BaseJellyfinApiController
     /// <param name="isMuted">Indicates if the player is muted.</param>
     /// <response code="204">Play progress recorded.</response>
     /// <returns>A <see cref="NoContentResult"/>.</returns>
+    [WatchPlace(WatchStep.Progress)]
     [HttpPost("PlayingItems/{itemId}/Progress")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [Obsolete("This endpoint is obsolete. Use ReportPlaybackProgress instead")]
@@ -410,6 +418,7 @@ public class PlaystateController : BaseJellyfinApiController
     /// <param name="isMuted">Indicates if the player is muted.</param>
     /// <response code="204">Play progress recorded.</response>
     /// <returns>A <see cref="NoContentResult"/>.</returns>
+    [WatchPlace(WatchStep.Progress)]
     [HttpPost("Users/{userId}/PlayingItems/{itemId}/Progress")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [Obsolete("Kept for backwards compatibility")]
@@ -442,6 +451,7 @@ public class PlaystateController : BaseJellyfinApiController
     /// <param name="playSessionId">The play session id.</param>
     /// <response code="204">Playback stop recorded.</response>
     /// <returns>A <see cref="NoContentResult"/>.</returns>
+    [WatchPlace(WatchStep.Stop)]
     [HttpDelete("PlayingItems/{itemId}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [Obsolete("This endpoint is obsolete. Use ReportPlaybackStop instead")]
@@ -487,6 +497,7 @@ public class PlaystateController : BaseJellyfinApiController
     /// <param name="playSessionId">The play session id.</param>
     /// <response code="204">Playback stop recorded.</response>
     /// <returns>A <see cref="NoContentResult"/>.</returns>
+    [WatchPlace(WatchStep.Stop)]
     [HttpDelete("Users/{userId}/PlayingItems/{itemId}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [Obsolete("Kept for backwards compatibility")]
